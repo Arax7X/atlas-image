@@ -1,10 +1,16 @@
-use clap::{Parser, Subcommand};
-use image::{imageops::FilterType, ImageReader};
-use std::path::PathBuf;
+use atlas_image::{
+    apply, collect_inputs, human_bytes, inspect, open_upright, plan, render_name, save, Fit,
+    OutFormat, Target,
+};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use image::imageops::FilterType;
+use rayon::prelude::*;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 #[derive(Parser)]
-#[command(name = "atlas-image")]
-#[command(about = "Prepare and enhance image files with a reproducible Rust pipeline")]
+#[command(name = "atlas-image", version)]
+#[command(about = "Inspect, resize, crop and convert images, one file or a whole folder at a time")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -12,87 +18,297 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Enlarge an image with a selected filter
-    Upscale {
-        input: PathBuf,
-        #[arg(short, long)]
-        output: PathBuf,
-        #[arg(short, long, default_value_t = 2)]
-        scale: u32,
-        #[arg(long, default_value = "lanczos")]
-        filter: String,
+    /// Show format, size, colour type and file size
+    Inspect {
+        /// Image files or folders
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
     },
-    /// Print image dimensions and format metadata
-    Inspect { input: PathBuf },
+    /// Resize (and optionally crop or convert) images
+    Resize(Resize),
+    /// Convert images to another format without resizing
+    Convert {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        #[command(flatten)]
+        output: Output,
+    },
 }
 
-fn parse_filter(name: &str) -> Result<FilterType, String> {
-    match name.to_ascii_lowercase().as_str() {
-        "nearest" => Ok(FilterType::Nearest),
-        "bilinear" => Ok(FilterType::Triangle),
-        "bicubic" => Ok(FilterType::CatmullRom),
-        "lanczos" => Ok(FilterType::Lanczos3),
-        _ => Err(format!("Unknown filter: {name}")),
+#[derive(Args)]
+struct Resize {
+    /// Image files or folders
+    #[arg(required = true)]
+    inputs: Vec<PathBuf>,
+    /// Target width in pixels
+    #[arg(short = 'W', long)]
+    width: Option<u32>,
+    /// Target height in pixels
+    #[arg(short = 'H', long)]
+    height: Option<u32>,
+    /// Longest side in pixels (shortcut for --width N --height N --fit contain)
+    #[arg(long, conflicts_with_all = ["width", "height", "scale"])]
+    max: Option<u32>,
+    /// Multiply both sides, e.g. 0.5 or 2
+    #[arg(long, conflicts_with_all = ["width", "height"])]
+    scale: Option<f64>,
+    /// How to fit a width × height box
+    #[arg(long, value_enum, default_value_t = Fit::Contain)]
+    fit: Fit,
+    /// Allow making images larger than they are
+    #[arg(long)]
+    upscale: bool,
+    /// Resampling filter
+    #[arg(long, value_enum, default_value_t = Filter::Lanczos)]
+    filter: Filter,
+    #[command(flatten)]
+    output: Output,
+}
+
+#[derive(Args)]
+struct Output {
+    /// Folder to write into (created if needed)
+    #[arg(long, conflicts_with = "output")]
+    out: Option<PathBuf>,
+    /// Exact output file (one input only)
+    #[arg(short = 'o', long)]
+    output: Option<PathBuf>,
+    /// Output format (default: same as the input, or from --output's extension)
+    #[arg(short, long, value_enum)]
+    format: Option<OutFormat>,
+    /// JPEG quality, 1–100
+    #[arg(short, long, default_value_t = 85, value_parser = clap::value_parser!(u8).range(1..=100))]
+    quality: u8,
+    /// File name template for --out: {name}, {w}, {h}, {ext}
+    #[arg(long, default_value = "{name}-{w}x{h}.{ext}")]
+    name: String,
+    /// Replace files that already exist
+    #[arg(long)]
+    force: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Filter {
+    Nearest,
+    Bilinear,
+    Bicubic,
+    Lanczos,
+}
+
+impl From<Filter> for FilterType {
+    fn from(f: Filter) -> Self {
+        match f {
+            Filter::Nearest => FilterType::Nearest,
+            Filter::Bilinear => FilterType::Triangle,
+            Filter::Bicubic => FilterType::CatmullRom,
+            Filter::Lanczos => FilterType::Lanczos3,
+        }
     }
 }
 
-fn upscale_dimensions(width: u32, height: u32, scale: u32) -> Option<(u32, u32)> {
-    if scale == 0 {
-        return None;
-    }
-    width.checked_mul(scale).zip(height.checked_mul(scale))
-}
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> ExitCode {
     let cli = Cli::parse();
-
     match cli.command {
-        Commands::Inspect { input } => {
-            let reader = ImageReader::open(&input)?;
-            let format = reader.format();
-            let image = reader.with_guessed_format()?.decode()?;
-            println!("Path: {}", input.display());
-            println!(
-                "Format: {}",
-                format
-                    .map(|value| value.extensions_str()[0].to_string())
-                    .unwrap_or_else(|| "unknown".to_string())
-            );
-            println!("Width: {}", image.width());
-            println!("Height: {}", image.height());
+        Commands::Inspect { inputs, json } => run_inspect(&inputs, json),
+        Commands::Resize(r) => {
+            let target = if let Some(m) = r.max {
+                Target::Box {
+                    width: Some(m),
+                    height: Some(m),
+                    fit: Fit::Contain,
+                }
+            } else if let Some(s) = r.scale {
+                Target::Scale(s)
+            } else if r.width.is_none() && r.height.is_none() {
+                eprintln!("Give --width, --height, --max or --scale.");
+                return ExitCode::from(2);
+            } else {
+                Target::Box {
+                    width: r.width,
+                    height: r.height,
+                    fit: r.fit,
+                }
+            };
+            run_batch(&r.inputs, target, r.upscale, r.filter.into(), &r.output)
         }
-        Commands::Upscale {
-            input,
-            output,
-            scale,
-            filter,
-        } => {
-            let filter = parse_filter(&filter).map_err(std::io::Error::other)?;
-            let image = ImageReader::open(&input)?.with_guessed_format()?.decode()?;
-            let (width, height) = upscale_dimensions(image.width(), image.height(), scale)
-                .ok_or_else(|| std::io::Error::other("Invalid upscale scale"))?;
-            let enlarged = image.resize_exact(width, height, filter);
-            enlarged.save(&output)?;
-            println!("Saved {} x {} image to {}", width, height, output.display());
+        Commands::Convert { inputs, output } => {
+            if output.format.is_none() && output.output.is_none() {
+                eprintln!("Give --format, for example --format webp.");
+                return ExitCode::from(2);
+            }
+            run_batch(
+                &inputs,
+                Target::Original,
+                false,
+                FilterType::Lanczos3,
+                &output,
+            )
         }
     }
-
-    Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+fn run_inspect(inputs: &[PathBuf], json: bool) -> ExitCode {
+    let files = match collect_inputs(inputs) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    let results: Vec<_> = files.par_iter().map(|f| (f, inspect(f))).collect();
+    let mut failed = false;
+    if json {
+        let ok: Vec<_> = results
+            .iter()
+            .filter_map(|(_, r)| r.as_ref().ok())
+            .collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&ok).expect("serializable")
+        );
+    }
+    for (file, result) in &results {
+        match result {
+            Ok(i) if !json => println!(
+                "{}  {} × {}  {}  {}  {} MP  {}{}",
+                i.path,
+                i.width,
+                i.height,
+                i.format.to_uppercase(),
+                human_bytes(i.bytes),
+                i.megapixels,
+                i.aspect,
+                if i.has_alpha { "  transparency" } else { "" }
+            ),
+            Ok(_) => {}
+            Err(e) => {
+                failed = true;
+                eprintln!("✗ {}: {e}", file.display());
+            }
+        }
+    }
+    if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
 
-    #[test]
-    fn supports_named_filters() {
-        assert!(parse_filter("lanczos").is_ok());
-        assert!(parse_filter("unknown").is_err());
+fn output_for(input: &Path, size: (u32, u32), format: OutFormat, out: &Output) -> PathBuf {
+    if let Some(o) = &out.output {
+        return o.clone();
+    }
+    let name = input
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "image".into());
+    let file = render_name(&out.name, &name, size, format.extension());
+    match &out.out {
+        Some(dir) => dir.join(file),
+        None => input.with_file_name(file),
+    }
+}
+
+fn run_batch(
+    inputs: &[PathBuf],
+    target: Target,
+    upscale: bool,
+    filter: FilterType,
+    out: &Output,
+) -> ExitCode {
+    let files = match collect_inputs(inputs) {
+        Ok(f) if f.is_empty() => {
+            eprintln!("No images found.");
+            return ExitCode::from(2);
+        }
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    if out.output.is_some() && files.len() > 1 {
+        eprintln!("--output takes one input; use --out <folder> for several.");
+        return ExitCode::from(2);
+    }
+    if let Some(dir) = &out.out {
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            eprintln!("Couldn't create {}: {e}", dir.display());
+            return ExitCode::from(2);
+        }
     }
 
-    #[test]
-    fn calculates_checked_dimensions() {
-        assert_eq!(upscale_dimensions(1920, 1080, 2), Some((3840, 2160)));
-        assert_eq!(upscale_dimensions(1920, 1080, 0), None);
+    let results: Vec<Result<String, String>> = files
+        .par_iter()
+        .map(|input| -> Result<String, String> {
+            let fail = |e: String| format!("✗ {}: {e}", input.display());
+            let (img, in_format) = open_upright(input).map_err(|e| fail(e.to_string()))?;
+            let p = plan(img.width(), img.height(), target, upscale).map_err(|e| fail(e.0))?;
+            let format = out
+                .format
+                .or_else(|| out.output.as_deref().and_then(OutFormat::from_path))
+                .or_else(|| OutFormat::from_path(input))
+                .or_else(|| {
+                    in_format.and_then(|f| {
+                        OutFormat::from_path(Path::new(&format!("x.{}", f.extensions_str()[0])))
+                    })
+                })
+                .unwrap_or(OutFormat::Png);
+            let dest = output_for(input, p.output_size(), format, out);
+            if dest.exists() && !out.force {
+                return Err(fail(format!(
+                    "{} already exists (use --force to replace it)",
+                    dest.display()
+                )));
+            }
+            if dest == *input {
+                return Err(fail(
+                    "the output would replace the original; use --out or --name".into(),
+                ));
+            }
+            let result = apply(&img, p, filter);
+            save(&result, &dest, format, out.quality).map_err(|e| fail(e.to_string()))?;
+            let before = std::fs::metadata(input).map(|m| m.len()).unwrap_or(0);
+            let after = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+            let (w, h) = p.output_size();
+            let note = if after > before && before > 0 {
+                "  (larger than the original)"
+            } else {
+                ""
+            };
+            Ok(format!(
+                "✓ {} → {}  {w} × {h}  {} → {}{note}",
+                input.display(),
+                dest.display(),
+                human_bytes(before),
+                human_bytes(after)
+            ))
+        })
+        .collect();
+
+    let mut failed = 0;
+    for r in &results {
+        match r {
+            Ok(line) => println!("{line}"),
+            Err(line) => {
+                failed += 1;
+                eprintln!("{line}");
+            }
+        }
+    }
+    if results.len() > 1 {
+        println!(
+            "{} of {} images done.",
+            results.len() - failed,
+            results.len()
+        );
+    }
+    if failed > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
     }
 }
