@@ -1,0 +1,361 @@
+use image::{DynamicImage, GenericImageView, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn tmp(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("atlas-image-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn run(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_atlas-image"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn s(p: &Path) -> &str {
+    p.to_str().unwrap()
+}
+
+fn stdout(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+fn stderr(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+/// A landscape test photo: left half red, right half blue.
+fn photo(path: &Path, w: u32, h: u32) {
+    let img = RgbImage::from_fn(w, h, |x, _| {
+        if x < w / 2 {
+            Rgb([220, 30, 30])
+        } else {
+            Rgb([30, 30, 220])
+        }
+    });
+    img.save(path).unwrap();
+}
+
+/// Adds an EXIF block saying "rotate 90° clockwise" (orientation 6) to a JPEG, like a phone camera does.
+fn add_exif_orientation_6(jpeg: &[u8]) -> Vec<u8> {
+    let mut tiff = b"II*\x00\x08\x00\x00\x00".to_vec();
+    tiff.extend([1, 0]); // one entry
+    tiff.extend([0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0]); // Orientation, SHORT, 1, value 6
+    tiff.extend([0, 0, 0, 0]); // no next IFD
+    let mut app1 = b"Exif\x00\x00".to_vec();
+    app1.extend(tiff);
+    let len = (app1.len() + 2) as u16;
+    let mut out = jpeg[..2].to_vec(); // SOI
+    out.extend([0xFF, 0xE1]);
+    out.extend(len.to_be_bytes());
+    out.extend(app1);
+    out.extend(&jpeg[2..]);
+    out
+}
+
+#[test]
+fn resize_a_folder_with_max_size() {
+    let d = tmp("folder");
+    photo(&d.join("wide.png"), 400, 200);
+    photo(&d.join("tall.png"), 100, 300);
+    std::fs::write(d.join("notes.txt"), "not an image").unwrap();
+    let out = d.join("out");
+    let o = run(&["resize", s(&d), "--max", "150", "--out", s(&out)]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains("2 of 2 images done."));
+    assert_eq!(
+        image::open(out.join("wide-150x75.png"))
+            .unwrap()
+            .dimensions(),
+        (150, 75)
+    );
+    assert_eq!(
+        image::open(out.join("tall-50x150.png"))
+            .unwrap()
+            .dimensions(),
+        (50, 150)
+    );
+}
+
+#[test]
+fn cover_makes_square_thumbnails_from_the_centre() {
+    let d = tmp("cover");
+    photo(&d.join("p.png"), 400, 200);
+    let o = run(&[
+        "resize",
+        s(&d.join("p.png")),
+        "-W",
+        "100",
+        "-H",
+        "100",
+        "--fit",
+        "cover",
+        "-o",
+        s(&d.join("thumb.png")),
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let t = image::open(d.join("thumb.png")).unwrap().to_rgb8();
+    assert_eq!(t.dimensions(), (100, 100));
+    // the centre crop keeps both colours: red on the left, blue on the right
+    assert!(t.get_pixel(5, 50)[0] > 150);
+    assert!(t.get_pixel(95, 50)[2] > 150);
+}
+
+#[test]
+fn does_not_enlarge_without_upscale() {
+    let d = tmp("noup");
+    photo(&d.join("small.png"), 80, 40);
+    run(&[
+        "resize",
+        s(&d.join("small.png")),
+        "-W",
+        "800",
+        "-o",
+        s(&d.join("a.png")),
+    ]);
+    assert_eq!(image::open(d.join("a.png")).unwrap().dimensions(), (80, 40));
+    run(&[
+        "resize",
+        s(&d.join("small.png")),
+        "--scale",
+        "2",
+        "--upscale",
+        "-o",
+        s(&d.join("b.png")),
+    ]);
+    assert_eq!(
+        image::open(d.join("b.png")).unwrap().dimensions(),
+        (160, 80)
+    );
+}
+
+#[test]
+fn phone_photos_come_out_upright() {
+    let d = tmp("exif");
+    let src = d.join("src.jpg");
+    photo(&src, 120, 60);
+    let rotated = add_exif_orientation_6(&std::fs::read(&src).unwrap());
+    std::fs::write(d.join("phone.jpg"), rotated).unwrap();
+
+    let info = run(&["inspect", "--json", s(&d.join("phone.jpg"))]);
+    let v: serde_json::Value = serde_json::from_slice(&info.stdout).unwrap();
+    assert_eq!(
+        (v[0]["width"].as_u64(), v[0]["height"].as_u64()),
+        (Some(60), Some(120)),
+        "inspect reports the upright size"
+    );
+
+    let o = run(&[
+        "convert",
+        s(&d.join("phone.jpg")),
+        "--format",
+        "png",
+        "--out",
+        s(&d.join("out")),
+        "--name",
+        "{name}.{ext}",
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let img = image::open(d.join("out/phone.png")).unwrap().to_rgb8();
+    assert_eq!(img.dimensions(), (60, 120));
+    // rotated clockwise: what was the left (red) half is now on top
+    assert!(img.get_pixel(30, 10)[0] > 150);
+    assert!(img.get_pixel(30, 110)[2] > 150);
+}
+
+#[test]
+fn converts_to_jpeg_with_quality_and_flattens_transparency_on_white() {
+    let d = tmp("jpeg");
+    let img = RgbaImage::from_fn(64, 64, |x, _| {
+        if x < 32 {
+            Rgba([0, 0, 0, 0])
+        } else {
+            Rgba([0, 120, 0, 255])
+        }
+    });
+    DynamicImage::ImageRgba8(img)
+        .save(d.join("logo.png"))
+        .unwrap();
+    let hi = run(&[
+        "convert",
+        s(&d.join("logo.png")),
+        "-f",
+        "jpg",
+        "-q",
+        "95",
+        "-o",
+        s(&d.join("hi.jpg")),
+    ]);
+    assert!(hi.status.success(), "{}", stderr(&hi));
+    run(&[
+        "convert",
+        s(&d.join("logo.png")),
+        "-f",
+        "jpg",
+        "-q",
+        "20",
+        "-o",
+        s(&d.join("lo.jpg")),
+    ]);
+    let jpg = image::open(d.join("hi.jpg")).unwrap().to_rgb8();
+    let clear = jpg.get_pixel(8, 32);
+    assert!(
+        clear.0.iter().all(|&c| c > 235),
+        "transparent pixels become white, got {clear:?}"
+    );
+    assert!(
+        std::fs::metadata(d.join("lo.jpg")).unwrap().len()
+            < std::fs::metadata(d.join("hi.jpg")).unwrap().len()
+    );
+    assert_eq!(
+        image::ImageReader::open(d.join("hi.jpg"))
+            .unwrap()
+            .with_guessed_format()
+            .unwrap()
+            .format(),
+        Some(ImageFormat::Jpeg)
+    );
+}
+
+#[test]
+fn converts_to_webp() {
+    let d = tmp("webp");
+    photo(&d.join("a.png"), 50, 30);
+    let o = run(&[
+        "convert",
+        s(&d.join("a.png")),
+        "--format",
+        "webp",
+        "--out",
+        s(&d),
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains("a-50x30.webp"));
+    // a noisy photo-like PNG shrinks when resized to JPEG; the note only appears when the output grows
+    let mut seed = 7u32;
+    let noisy = RgbImage::from_fn(300, 300, |_, _| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        Rgb([(seed >> 16) as u8, (seed >> 8) as u8, seed as u8])
+    });
+    noisy.save(d.join("noisy.png")).unwrap();
+    let small = run(&[
+        "resize",
+        s(&d.join("noisy.png")),
+        "--scale",
+        "0.2",
+        "-f",
+        "jpg",
+        "-o",
+        s(&d.join("small.jpg")),
+    ]);
+    assert!(
+        !stdout(&small).contains("larger than the original"),
+        "{}",
+        stdout(&small)
+    );
+    let big = run(&[
+        "resize",
+        s(&d.join("a.png")),
+        "-W",
+        "50",
+        "-f",
+        "bmp",
+        "-o",
+        s(&d.join("big.bmp")),
+    ]);
+    assert!(
+        stdout(&big).contains("(larger than the original)"),
+        "{}",
+        stdout(&big)
+    );
+    let out = d.join("a-50x30.webp");
+    assert_eq!(
+        image::ImageReader::open(&out)
+            .unwrap()
+            .with_guessed_format()
+            .unwrap()
+            .format(),
+        Some(ImageFormat::WebP)
+    );
+}
+
+#[test]
+fn never_overwrites_without_force() {
+    let d = tmp("force");
+    photo(&d.join("a.png"), 40, 40);
+    let (src, dst) = (d.join("a.png"), d.join("b.png"));
+    let args = ["resize", s(&src), "--scale", "0.5", "-o", s(&dst)];
+    assert!(run(&args).status.success());
+    let again = run(&args);
+    assert_eq!(again.status.code(), Some(1));
+    assert!(stderr(&again).contains("already exists (use --force to replace it)"));
+    let mut forced = args.to_vec();
+    forced.push("--force");
+    assert!(run(&forced).status.success());
+}
+
+#[test]
+fn refuses_to_replace_the_original_even_with_force() {
+    let d = tmp("orig");
+    photo(&d.join("a.png"), 40, 40);
+    let o = run(&[
+        "convert",
+        s(&d.join("a.png")),
+        "-f",
+        "png",
+        "--name",
+        "{name}.{ext}",
+        "--force",
+    ]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).contains("would replace the original"));
+}
+
+#[test]
+fn reports_bad_files_and_keeps_going() {
+    let d = tmp("bad");
+    photo(&d.join("good.png"), 20, 20);
+    std::fs::write(d.join("broken.png"), b"not really a png").unwrap();
+    let o = run(&["resize", s(&d), "--max", "10", "--out", s(&d.join("out"))]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).contains("broken.png"));
+    assert!(stdout(&o).contains("1 of 2 images done."));
+    assert!(d.join("out/good-10x10.png").exists());
+}
+
+#[test]
+fn inspect_text_and_errors() {
+    let d = tmp("inspect");
+    photo(&d.join("hd.png"), 192, 108);
+    let o = run(&["inspect", s(&d.join("hd.png"))]);
+    let text = stdout(&o);
+    assert!(text.contains("192 × 108  PNG"), "{text}");
+    assert!(text.contains("16:9"));
+    let missing = run(&["inspect", s(&d.join("nope.png"))]);
+    assert_eq!(missing.status.code(), Some(1));
+}
+
+#[test]
+fn helpful_usage_errors() {
+    let d = tmp("usage");
+    photo(&d.join("a.png"), 10, 10);
+    let o = run(&["resize", s(&d.join("a.png"))]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(stderr(&o).contains("Give --width, --height, --max or --scale."));
+    let o = run(&["convert", s(&d.join("a.png"))]);
+    assert!(stderr(&o).contains("Give --format"));
+    let o = run(&[
+        "resize",
+        s(&d),
+        s(&d.join("a.png")),
+        "--max",
+        "5",
+        "-o",
+        s(&d.join("x.png")),
+    ]);
+    assert!(stderr(&o).contains("--output takes one input"));
+}
