@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.2.0 - 2026-12-26
+
+### Added
+- `resize` with `--max`, `--width`, `--height`, `--scale` and three fit modes (`contain`, `cover` with a centred crop, `exact`).
+- `convert` to PNG, JPEG (with `--quality`), WebP, GIF, BMP or TIFF.
+- Whole folders as input, processed in parallel, with a per-file summary and size change.
+- `inspect` for several files, with megapixels, aspect ratio, file size, transparency and `--json`.
+- EXIF orientation is applied, so phone photos come out upright.
+- Output naming with `--name`, and `--force`. Nothing is overwritten by default, and the original never is.
+
+### Changed
+- `upscale` is replaced by `resize --scale N --upscale`. Images are no longer enlarged unless you ask.
+
+## 0.1.0
+
+- `inspect` and `upscale` for single files.
