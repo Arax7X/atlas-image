@@ -65,7 +65,7 @@ Images are **never enlarged** unless you add `--upscale`. Filters: `lanczos` (de
 ## Development
 
 ```bash
-cargo test     # 9 sizing tests + 11 end-to-end tests on real image files
+cargo test
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 ```
