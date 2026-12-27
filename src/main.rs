@@ -93,6 +93,9 @@ struct Output {
     /// List what would be written and change nothing
     #[arg(long)]
     dry_run: bool,
+    /// Leave existing outputs alone and do not count them as failures
+    #[arg(long, conflicts_with = "force")]
+    skip_existing: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -269,6 +272,13 @@ fn run_batch(
                 })
                 .unwrap_or(OutFormat::Png);
             let dest = output_for(input, p.output_size(), format, out);
+            if dest.exists() && out.skip_existing && !same_file(&dest, input) {
+                return Ok(format!(
+                    "skipped {}, {} exists",
+                    input.display(),
+                    dest.display()
+                ));
+            }
             if dest.exists() && !out.force {
                 return Err(fail(format!(
                     "{} already exists (use --force to replace it)",

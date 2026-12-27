@@ -421,3 +421,17 @@ fn dry_run_writes_nothing() {
     assert!(stdout(&o).contains("would write"));
     assert!(!out.exists());
 }
+
+#[test]
+fn skip_existing_makes_a_batch_repeatable() {
+    let d = tmp("skip");
+    photo(&d.join("a.png"), 40, 20);
+    let out = d.join("web");
+    let input = d.join("a.png");
+    let args = ["resize", s(&input), "-W", "10", "--out", s(&out)];
+    assert!(run(&args).status.success());
+    assert!(!run(&args).status.success());
+    let again = run(&[&args[..], &["--skip-existing"]].concat());
+    assert!(again.status.success(), "{}", stderr(&again));
+    assert!(stdout(&again).contains("skipped"));
+}
