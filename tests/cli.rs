@@ -402,3 +402,22 @@ fn two_inputs_with_one_output_name_do_not_overwrite() {
     assert!(!o.status.success());
     assert!(stderr(&o).contains("another input"), "{}", stderr(&o));
 }
+
+#[test]
+fn dry_run_writes_nothing() {
+    let d = tmp("dry");
+    photo(&d.join("a.png"), 40, 20);
+    let out = d.join("web");
+    let o = run(&[
+        "resize",
+        s(&d.join("a.png")),
+        "-W",
+        "10",
+        "--out",
+        s(&out),
+        "--dry-run",
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains("would write"));
+    assert!(!out.exists());
+}

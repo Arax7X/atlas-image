@@ -90,6 +90,9 @@ struct Output {
     /// Replace files that already exist
     #[arg(long)]
     force: bool,
+    /// List what would be written and change nothing
+    #[arg(long)]
+    dry_run: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -240,7 +243,7 @@ fn run_batch(
         eprintln!("--output takes one input; use --out <folder> for several.");
         return ExitCode::from(2);
     }
-    if let Some(dir) = &out.out {
+    if let Some(dir) = out.out.as_ref().filter(|_| !out.dry_run) {
         if let Err(e) = std::fs::create_dir_all(dir) {
             eprintln!("Couldn't create {}: {e}", dir.display());
             return ExitCode::from(2);
@@ -286,6 +289,14 @@ fn run_batch(
                     "another input already writes {}; rename one or add {{ext}} to --name",
                     dest.display()
                 )));
+            }
+            if out.dry_run {
+                let (w, h) = p.output_size();
+                return Ok(format!(
+                    "would write {} → {}  {w} × {h}",
+                    input.display(),
+                    dest.display()
+                ));
             }
             let result = apply(&img, p, filter);
             save(&result, &dest, format, out.quality).map_err(|e| fail(e.to_string()))?;
