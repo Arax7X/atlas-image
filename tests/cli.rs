@@ -365,8 +365,20 @@ fn a_dotted_path_cannot_replace_the_original() {
     let d = tmp("samefile");
     photo(&d.join("a.png"), 40, 20);
     let before = std::fs::read(d.join("a.png")).unwrap();
-    let other = d.join(".").join("..").join(d.file_name().unwrap()).join("a.png");
-    let o = run(&["resize", s(&d.join("a.png")), "--max", "10", "-o", s(&other), "--force"]);
+    let other = d
+        .join(".")
+        .join("..")
+        .join(d.file_name().unwrap())
+        .join("a.png");
+    let o = run(&[
+        "resize",
+        s(&d.join("a.png")),
+        "--max",
+        "10",
+        "-o",
+        s(&other),
+        "--force",
+    ]);
     assert!(!o.status.success());
     assert_eq!(std::fs::read(d.join("a.png")).unwrap(), before);
 }
@@ -377,7 +389,16 @@ fn two_inputs_with_one_output_name_do_not_overwrite() {
     photo(&d.join("a.png"), 40, 20);
     photo(&d.join("a.bmp"), 40, 20);
     let out = d.join("out");
-    let o = run(&["convert", s(&d.join("a.png")), s(&d.join("a.bmp")), "-f", "jpg", "--out", s(&out), "--force"]);
+    let o = run(&[
+        "convert",
+        s(&d.join("a.png")),
+        s(&d.join("a.bmp")),
+        "-f",
+        "jpg",
+        "--out",
+        s(&out),
+        "--force",
+    ]);
     assert!(!o.status.success());
     assert!(stderr(&o).contains("another input"), "{}", stderr(&o));
 }
