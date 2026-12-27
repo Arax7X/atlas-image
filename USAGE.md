@@ -73,3 +73,10 @@ cargo clippy --all-targets -- -D warnings
 ## License
 
 MIT
+
+## Safe repeat runs
+
+```sh
+atlas-image resize photos --max 1600 --out web --dry-run
+atlas-image resize photos --max 1600 --out web --skip-existing
+```
