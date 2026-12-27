@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Two inputs that would get the same output name are reported instead of overwriting each other.
 - A differently written path can no longer replace the original.
 
 ## 0.2.0 - 2026-12-26

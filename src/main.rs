@@ -5,8 +5,10 @@ use atlas_image::{
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use image::imageops::FilterType;
 use rayon::prelude::*;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Mutex;
 
 #[derive(Parser)]
 #[command(name = "atlas-image", version)]
@@ -245,6 +247,8 @@ fn run_batch(
         }
     }
 
+    // Names already taken in this run, so that a.png and a.jpg cannot both become a.webp.
+    let claimed = Mutex::new(HashSet::new());
     let results: Vec<Result<String, String>> = files
         .par_iter()
         .map(|input| -> Result<String, String> {
@@ -272,6 +276,16 @@ fn run_batch(
                 return Err(fail(
                     "the output would replace the original; use --out or --name".into(),
                 ));
+            }
+            if !claimed
+                .lock()
+                .expect("no panic while held")
+                .insert(dest.clone())
+            {
+                return Err(fail(format!(
+                    "another input already writes {}; rename one or add {{ext}} to --name",
+                    dest.display()
+                )));
             }
             let result = apply(&img, p, filter);
             save(&result, &dest, format, out.quality).map_err(|e| fail(e.to_string()))?;
