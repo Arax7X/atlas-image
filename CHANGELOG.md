@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A differently written path can no longer replace the original.
+
 ## 0.2.0 - 2026-12-26
 
 ### Added

@@ -359,3 +359,14 @@ fn helpful_usage_errors() {
     ]);
     assert!(stderr(&o).contains("--output takes one input"));
 }
+
+#[test]
+fn a_dotted_path_cannot_replace_the_original() {
+    let d = tmp("samefile");
+    photo(&d.join("a.png"), 40, 20);
+    let before = std::fs::read(d.join("a.png")).unwrap();
+    let other = d.join(".").join("..").join(d.file_name().unwrap()).join("a.png");
+    let o = run(&["resize", s(&d.join("a.png")), "--max", "10", "-o", s(&other), "--force"]);
+    assert!(!o.status.success());
+    assert_eq!(std::fs::read(d.join("a.png")).unwrap(), before);
+}

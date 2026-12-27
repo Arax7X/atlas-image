@@ -212,6 +212,10 @@ fn output_for(input: &Path, size: (u32, u32), format: OutFormat, out: &Output) -
     }
 }
 
+fn same_file(a: &Path, b: &Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
 fn run_batch(
     inputs: &[PathBuf],
     target: Target,
@@ -264,7 +268,7 @@ fn run_batch(
                     dest.display()
                 )));
             }
-            if dest == *input {
+            if same_file(&dest, input) {
                 return Err(fail(
                     "the output would replace the original; use --out or --name".into(),
                 ));
