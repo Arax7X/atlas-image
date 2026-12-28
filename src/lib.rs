@@ -4,8 +4,9 @@
 //! image files. `process` ties it together for one file.
 
 use image::{
-    codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, ImageDecoder, ImageFormat,
-    ImageReader,
+    codecs::{jpeg::JpegEncoder, png::PngEncoder, webp::WebPEncoder},
+    imageops::FilterType,
+    DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader,
 };
 use serde::Serialize;
 use std::fs::File;
@@ -266,6 +267,49 @@ pub fn apply(img: &DynamicImage, plan: Plan, filter: FilterType) -> DynamicImage
         out = out.crop_imm(x, y, cw, ch);
     }
     out
+}
+
+/// The embedded RGB colour profile, such as the Display P3 one in phone photos.
+pub fn color_profile(path: &Path) -> Option<Vec<u8>> {
+    let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let profile = reader.into_decoder().ok()?.icc_profile().ok()??;
+    // Bytes 16..20 name the colour space. Pixels are written as RGB, so a CMYK
+    // or grey profile would no longer describe them.
+    (profile.get(16..20) == Some(b"RGB ")).then_some(profile)
+}
+
+/// Like [`save`], but keeps a colour profile in JPEG, PNG and WebP output so
+/// colours don't shift.
+pub fn save_with_profile(
+    img: &DynamicImage,
+    path: &Path,
+    format: OutFormat,
+    quality: u8,
+    profile: Option<Vec<u8>>,
+) -> image::ImageResult<()> {
+    let Some(profile) = profile.filter(|_| img.color().has_color()) else {
+        return save(img, path, format, quality);
+    };
+    // A format that can't hold a profile is still written, just without it.
+    match format {
+        OutFormat::Jpg => {
+            let mut w = BufWriter::new(File::create(path)?);
+            let mut encoder = JpegEncoder::new_with_quality(&mut w, quality.clamp(1, 100));
+            let _ = encoder.set_icc_profile(profile);
+            encoder.encode_image(&flatten_on_white(img))
+        }
+        OutFormat::Png => {
+            let mut encoder = PngEncoder::new(BufWriter::new(File::create(path)?));
+            let _ = encoder.set_icc_profile(profile);
+            img.write_with_encoder(encoder)
+        }
+        OutFormat::Webp => {
+            let mut encoder = WebPEncoder::new_lossless(BufWriter::new(File::create(path)?));
+            let _ = encoder.set_icc_profile(profile);
+            DynamicImage::ImageRgba8(img.to_rgba8()).write_with_encoder(encoder)
+        }
+        _ => save(img, path, format, quality),
+    }
 }
 
 /// Writes `img` in `format`. JPEG uses `quality` (1–100) and drops transparency

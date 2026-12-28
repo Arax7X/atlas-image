@@ -448,3 +448,33 @@ fn grey_and_16_bit_images_become_gifs() {
     assert!(o.status.success(), "{}", stderr(&o));
     assert_eq!(image::open(&out).unwrap().dimensions(), (8, 8));
 }
+
+#[test]
+fn a_colour_profile_survives_resizing_and_converting() {
+    use image::{ImageDecoder, ImageEncoder};
+    let d = tmp("icc");
+    let input = d.join("p3.png");
+    // Only the header matters here: bytes 16..20 say the profile is RGB.
+    let mut profile = vec![0u8; 132];
+    profile[3] = 132;
+    profile[16..20].copy_from_slice(b"RGB ");
+    let mut encoder = image::codecs::png::PngEncoder::new(std::fs::File::create(&input).unwrap());
+    encoder.set_icc_profile(profile.clone()).unwrap();
+    RgbImage::from_pixel(20, 10, Rgb([200, 30, 30]))
+        .write_with_encoder(encoder)
+        .unwrap();
+    for ext in ["jpg", "png", "webp"] {
+        let out = d.join(format!("out.{ext}"));
+        let o = run(&["resize", s(&input), "-W", "10", "-o", s(&out)]);
+        assert!(o.status.success(), "{}", stderr(&o));
+        let mut decoder = image::ImageReader::open(&out)
+            .unwrap()
+            .into_decoder()
+            .unwrap();
+        assert_eq!(
+            decoder.icc_profile().unwrap(),
+            Some(profile.clone()),
+            "{ext}"
+        );
+    }
+}

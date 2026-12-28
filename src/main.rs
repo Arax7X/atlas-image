@@ -1,6 +1,6 @@
 use atlas_image::{
-    apply, collect_inputs, human_bytes, inspect, open_upright, plan, render_name, save, Fit,
-    OutFormat, Target,
+    apply, collect_inputs, color_profile, human_bytes, inspect, open_upright, plan, render_name,
+    save_with_profile, Fit, OutFormat, Target,
 };
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use image::imageops::FilterType;
@@ -309,7 +309,8 @@ fn run_batch(
                 ));
             }
             let result = apply(&img, p, filter);
-            save(&result, &dest, format, out.quality).map_err(|e| fail(e.to_string()))?;
+            save_with_profile(&result, &dest, format, out.quality, color_profile(input))
+                .map_err(|e| fail(e.to_string()))?;
             let before = std::fs::metadata(input).map(|m| m.len()).unwrap_or(0);
             let after = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
             let (w, h) = p.output_size();
