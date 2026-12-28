@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Animated files are flagged when only their first frame is kept.
 - The colour profile is kept in JPEG, PNG and WebP output, so phone photos keep their colours.
 - Grey and 16-bit images can be converted to GIF.
 - Two inputs that would get the same output name are reported instead of overwriting each other.

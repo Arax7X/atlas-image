@@ -1,6 +1,6 @@
 use atlas_image::{
-    apply, collect_inputs, color_profile, human_bytes, inspect, open_upright, plan, render_name,
-    save_with_profile, Fit, OutFormat, Target,
+    apply, collect_inputs, color_profile, human_bytes, inspect, is_animated, open_upright, plan,
+    render_name, save_with_profile, Fit, OutFormat, Target,
 };
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use image::imageops::FilterType;
@@ -314,11 +314,13 @@ fn run_batch(
             let before = std::fs::metadata(input).map(|m| m.len()).unwrap_or(0);
             let after = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
             let (w, h) = p.output_size();
-            let note = if after > before && before > 0 {
-                "  (larger than the original)"
-            } else {
-                ""
-            };
+            let mut note = String::new();
+            if after > before && before > 0 {
+                note.push_str("  (larger than the original)");
+            }
+            if is_animated(input) {
+                note.push_str("  (animated: only the first frame was kept)");
+            }
             Ok(format!(
                 "✓ {} → {}  {w} × {h}  {} → {}{note}",
                 input.display(),

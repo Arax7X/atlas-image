@@ -4,9 +4,14 @@
 //! image files. `process` ties it together for one file.
 
 use image::{
-    codecs::{jpeg::JpegEncoder, png::PngEncoder, webp::WebPEncoder},
+    codecs::{
+        gif::GifDecoder,
+        jpeg::JpegEncoder,
+        png::{PngDecoder, PngEncoder},
+        webp::{WebPDecoder, WebPEncoder},
+    },
     imageops::FilterType,
-    DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader,
+    AnimationDecoder, DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader,
 };
 use serde::Serialize;
 use std::fs::File;
@@ -267,6 +272,27 @@ pub fn apply(img: &DynamicImage, plan: Plan, filter: FilterType) -> DynamicImage
         out = out.crop_imm(x, y, cw, ch);
     }
     out
+}
+
+/// Whether the file holds an animation (GIF, PNG or WebP with several frames).
+pub fn is_animated(path: &Path) -> bool {
+    let open = || File::open(path).ok().map(std::io::BufReader::new);
+    let format = ImageReader::open(path)
+        .ok()
+        .and_then(|r| r.with_guessed_format().ok())
+        .and_then(|r| r.format());
+    match format {
+        Some(ImageFormat::Gif) => open()
+            .and_then(|f| GifDecoder::new(f).ok())
+            .is_some_and(|d| d.into_frames().take(2).count() > 1),
+        Some(ImageFormat::Png) => open()
+            .and_then(|f| PngDecoder::new(f).ok())
+            .is_some_and(|d| d.is_apng().unwrap_or(false)),
+        Some(ImageFormat::WebP) => open()
+            .and_then(|f| WebPDecoder::new(f).ok())
+            .is_some_and(|d| d.has_animation()),
+        _ => false,
+    }
 }
 
 /// The embedded RGB colour profile, such as the Display P3 one in phone photos.

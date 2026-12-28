@@ -478,3 +478,23 @@ fn a_colour_profile_survives_resizing_and_converting() {
         );
     }
 }
+
+#[test]
+fn flattening_an_animation_is_reported() {
+    let d = tmp("anim");
+    let input = d.join("loop.gif");
+    {
+        let mut encoder =
+            image::codecs::gif::GifEncoder::new(std::fs::File::create(&input).unwrap());
+        for colour in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+            let frame = image::Frame::new(RgbaImage::from_pixel(8, 8, Rgba(colour)));
+            encoder.encode_frame(frame).unwrap();
+        }
+    }
+    let o = run(&["convert", s(&input), "-o", s(&d.join("still.png"))]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains("first frame"), "{}", stdout(&o));
+    let still = d.join("still.png");
+    let o = run(&["convert", s(&still), "-o", s(&d.join("again.png"))]);
+    assert!(!stdout(&o).contains("first frame"), "{}", stdout(&o));
+}
