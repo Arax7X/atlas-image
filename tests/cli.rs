@@ -435,3 +435,16 @@ fn skip_existing_makes_a_batch_repeatable() {
     assert!(again.status.success(), "{}", stderr(&again));
     assert!(stdout(&again).contains("skipped"));
 }
+
+#[test]
+fn grey_and_16_bit_images_become_gifs() {
+    let d = tmp("greygif");
+    let grey = d.join("grey.png");
+    image::ImageBuffer::from_pixel(8, 8, image::Luma([30000u16]))
+        .save(&grey)
+        .unwrap();
+    let out = d.join("grey.gif");
+    let o = run(&["convert", s(&grey), "-o", s(&out)]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(image::open(&out).unwrap().dimensions(), (8, 8));
+}

@@ -282,6 +282,10 @@ pub fn save(
             let mut w = BufWriter::new(File::create(path)?);
             JpegEncoder::new_with_quality(&mut w, quality.clamp(1, 100)).encode_image(&rgb)
         }
+        // GIF only takes 8-bit colour, so grey and 16-bit images are widened first.
+        OutFormat::Gif => {
+            DynamicImage::ImageRgba8(img.to_rgba8()).save_with_format(path, ImageFormat::Gif)
+        }
         other => img.save_with_format(path, other.image_format()),
     }
 }

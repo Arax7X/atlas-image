@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Grey and 16-bit images can be converted to GIF.
 - Two inputs that would get the same output name are reported instead of overwriting each other.
 - A differently written path can no longer replace the original.
 
