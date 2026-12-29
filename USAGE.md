@@ -51,7 +51,7 @@ Images are **never enlarged** unless you add `--upscale`. Filters: `lanczos` (de
 
 - `--out <folder>` writes into a folder, created if needed. File names follow `--name` (default `{name}-{w}x{h}.{ext}`).
 - `-o <file>` sets an exact output file, for one input.
-- `-f png|jpg|webp|gif|bmp|tiff` picks the format. Without it, the input's format is kept.
+- `-f png|jpg|webp|gif|bmp|tiff` picks the format. Without it, an extension written in `-o` or `--name` (such as `{name}.jpg`) picks it, and otherwise the input's format is kept.
 - `-q 1-100` sets the JPEG quality (default 85).
 - `--force` replaces existing files. Without it, nothing is overwritten. The original is never replaced, even with `--force`.
 
