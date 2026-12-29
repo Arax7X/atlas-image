@@ -498,3 +498,23 @@ fn flattening_an_animation_is_reported() {
     let o = run(&["convert", s(&still), "-o", s(&d.join("again.png"))]);
     assert!(!stdout(&o).contains("first frame"), "{}", stdout(&o));
 }
+
+#[test]
+fn a_failed_write_keeps_the_old_file_and_leaves_no_empty_one() {
+    let d = tmp("failed-write");
+    // WebP cannot be wider than 16383 pixels.
+    photo(&d.join("wide.png"), 17_000, 2);
+    let keep = d.join("keep.webp");
+    std::fs::write(&keep, "previous").unwrap();
+    let o = run(&["convert", s(&d.join("wide.png")), "-o", s(&keep), "--force"]);
+    assert!(!o.status.success());
+    assert_eq!(std::fs::read(&keep).unwrap(), b"previous");
+    let o = run(&["convert", s(&d.join("wide.png")), "-f", "webp"]);
+    assert!(!o.status.success());
+    let mut names: Vec<_> = std::fs::read_dir(&d)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["keep.webp", "wide.png"]);
+}

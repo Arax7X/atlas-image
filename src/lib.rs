@@ -17,6 +17,7 @@ use serde::Serialize;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// How the image should fit the requested box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -313,8 +314,20 @@ pub fn save_with_profile(
     quality: u8,
     profile: Option<Vec<u8>>,
 ) -> image::ImageResult<()> {
+    write_whole(path, |temp| {
+        encode_with_profile(img, temp, format, quality, profile)
+    })
+}
+
+fn encode_with_profile(
+    img: &DynamicImage,
+    path: &Path,
+    format: OutFormat,
+    quality: u8,
+    profile: Option<Vec<u8>>,
+) -> image::ImageResult<()> {
     let Some(profile) = profile.filter(|_| img.color().has_color()) else {
-        return save(img, path, format, quality);
+        return encode(img, path, format, quality);
     };
     // A format that can't hold a profile is still written, just without it.
     match format {
@@ -334,13 +347,41 @@ pub fn save_with_profile(
             let _ = encoder.set_icc_profile(profile);
             DynamicImage::ImageRgba8(img.to_rgba8()).write_with_encoder(encoder)
         }
-        _ => save(img, path, format, quality),
+        _ => encode(img, path, format, quality),
     }
+}
+
+/// Writes through a temporary file beside `path`, so that a failed write leaves
+/// no empty file behind and does not destroy the file already there.
+fn write_whole(
+    path: &Path,
+    write: impl FnOnce(&Path) -> image::ImageResult<()>,
+) -> image::ImageResult<()> {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let temp = path.with_file_name(format!(
+        ".atlas-image-{}-{}.part",
+        std::process::id(),
+        COUNT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let done = write(&temp).and_then(|()| Ok(std::fs::rename(&temp, path)?));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    done
 }
 
 /// Writes `img` in `format`. JPEG uses `quality` (1–100) and drops transparency
 /// onto white; the others are lossless.
 pub fn save(
+    img: &DynamicImage,
+    path: &Path,
+    format: OutFormat,
+    quality: u8,
+) -> image::ImageResult<()> {
+    write_whole(path, |temp| encode(img, temp, format, quality))
+}
+
+fn encode(
     img: &DynamicImage,
     path: &Path,
     format: OutFormat,
