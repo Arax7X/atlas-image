@@ -220,6 +220,29 @@ fn output_for(input: &Path, size: (u32, u32), format: OutFormat, out: &Output) -
     }
 }
 
+/// The format named by `--format`, by the `--output` file, or by an extension
+/// written into the `--name` template.
+fn asked_format(out: &Output) -> Result<Option<OutFormat>, String> {
+    let (path, from) = match &out.output {
+        Some(o) => (o.as_path(), "--output"),
+        None => (Path::new(&out.name), "--name"),
+    };
+    let named = OutFormat::from_path(path);
+    match (out.format, named) {
+        (Some(format), Some(named)) if format != named => Err(format!(
+            "--format {} does not match the extension in {from} ({})",
+            format.extension(),
+            path.display()
+        )),
+        (Some(format), _) => Ok(Some(format)),
+        (None, None) if out.output.is_some() && path.extension().is_some() => Err(format!(
+            "can't write {}: use png, jpg, webp, gif, bmp or tiff",
+            path.display()
+        )),
+        (None, named) => Ok(named),
+    }
+}
+
 fn same_file(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
@@ -261,9 +284,9 @@ fn run_batch(
             let fail = |e: String| format!("✗ {}: {e}", input.display());
             let (img, in_format) = open_upright(input).map_err(|e| fail(e.to_string()))?;
             let p = plan(img.width(), img.height(), target, upscale).map_err(|e| fail(e.0))?;
-            let format = out
-                .format
-                .or_else(|| out.output.as_deref().and_then(OutFormat::from_path))
+            // The file's extension and its contents have to agree.
+            let asked = asked_format(out).map_err(fail)?;
+            let format = asked
                 .or_else(|| OutFormat::from_path(input))
                 .or_else(|| {
                     in_format.and_then(|f| {

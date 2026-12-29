@@ -518,3 +518,32 @@ fn a_failed_write_keeps_the_old_file_and_leaves_no_empty_one() {
     names.sort();
     assert_eq!(names, ["keep.webp", "wide.png"]);
 }
+
+#[test]
+fn the_extension_and_the_contents_of_an_output_agree() {
+    let d = tmp("extensions");
+    let input = d.join("a.png");
+    photo(&input, 40, 20);
+    let out = d.join("web");
+    let o = run(&[
+        "resize",
+        s(&input),
+        "--max",
+        "10",
+        "--out",
+        s(&out),
+        "--name",
+        "{name}.jpg",
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let written = std::fs::read(out.join("a.jpg")).unwrap();
+    assert_eq!(image::guess_format(&written).unwrap(), ImageFormat::Jpeg);
+
+    let avif = d.join("b.avif");
+    let o = run(&["resize", s(&input), "--max", "10", "-o", s(&avif)]);
+    assert!(!o.status.success() && !avif.exists(), "{}", stderr(&o));
+    let jpg = d.join("c.jpg");
+    let o = run(&["convert", s(&input), "-f", "png", "-o", s(&jpg)]);
+    assert!(!o.status.success() && !jpg.exists());
+    assert!(stderr(&o).contains("does not match"), "{}", stderr(&o));
+}
