@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Grey images with transparency can be converted to TIFF.
+- `--fit exact` on an image too small for the box keeps the shape you asked for, at a smaller size.\n- Grey images with transparency can be converted to TIFF.
 - `-o` creates the folder it points into, instead of failing with a message about the input.
 - Animated files are flagged when only their first frame is kept.
 - The colour profile is kept in JPEG, PNG and WebP output, so phone photos keep their colours.

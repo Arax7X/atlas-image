@@ -121,17 +121,15 @@ pub fn plan(w: u32, h: u32, target: Target, upscale: bool) -> Result<Plan, SizeE
             let one_side = width.is_none() || height.is_none();
             match (fit, one_side) {
                 (Fit::Exact, false) => {
-                    if !upscale && (bw > w || bh > h) {
-                        Plan {
-                            resize: (bw.min(w), bh.min(h)),
-                            crop: None,
-                        }
+                    // A box too big for the image shrinks as a whole, so the
+                    // shape that was asked for is kept.
+                    let k = (wf / bw as f64).min(hf / bh as f64);
+                    let resize = if !upscale && k < 1.0 {
+                        (round(bw as f64 * k), round(bh as f64 * k))
                     } else {
-                        Plan {
-                            resize: (bw, bh),
-                            crop: None,
-                        }
-                    }
+                        (bw, bh)
+                    };
+                    Plan { resize, crop: None }
                 }
                 (Fit::Cover, false) => {
                     let s = (bw as f64 / wf).max(bh as f64 / hf);
@@ -577,6 +575,14 @@ mod tests {
                 .output_size(),
             (100, 100)
         );
+    }
+
+    #[test]
+    fn exact_keeps_the_asked_shape_on_a_small_image() {
+        let p = plan(300, 1000, bx(Some(800), Some(200), Fit::Exact), false).unwrap();
+        assert_eq!(p.output_size(), (300, 75));
+        let up = plan(300, 1000, bx(Some(800), Some(200), Fit::Exact), true).unwrap();
+        assert_eq!(up.output_size(), (800, 200));
     }
 
     #[test]

@@ -40,7 +40,7 @@ cargo install --git https://github.com/Arax7X/atlas-image
 | `-H 600` | 600 px tall, width follows |
 | `-W 400 -H 400 --fit cover` | Fills a 400 × 400 square and crops the centre (thumbnails) |
 | `-W 400 -H 400 --fit contain` | Fits inside 400 × 400 (the default) |
-| `-W 400 -H 300 --fit exact` | Stretches to exactly 400 × 300 |
+| `-W 400 -H 300 --fit exact` | Stretches to exactly 400 × 300 (a smaller 4:3 result if the image is too small) |
 | `--scale 0.5` | Half size |
 
 Images are **never enlarged** unless you add `--upscale`. Filters: `lanczos` (default), `bicubic`, `bilinear`, `nearest`.
