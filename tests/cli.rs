@@ -547,3 +547,13 @@ fn the_extension_and_the_contents_of_an_output_agree() {
     assert!(!o.status.success() && !jpg.exists());
     assert!(stderr(&o).contains("does not match"), "{}", stderr(&o));
 }
+
+#[test]
+fn output_creates_the_folder_it_points_into() {
+    let d = tmp("newfolder");
+    photo(&d.join("p.png"), 40, 20);
+    let dest = d.join("web").join("small.png");
+    let o = run(&["convert", s(&d.join("p.png")), "-o", s(&dest)]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(image::open(dest).unwrap().dimensions(), (40, 20));
+}

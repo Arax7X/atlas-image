@@ -331,6 +331,11 @@ fn run_batch(
                     dest.display()
                 ));
             }
+            // Like --out, --output may name a folder that does not exist yet.
+            if let Some(dir) = dest.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir)
+                    .map_err(|e| fail(format!("couldn't create {}: {e}", dir.display())))?;
+            }
             let result = apply(&img, p, filter);
             save_with_profile(&result, &dest, format, out.quality, color_profile(input))
                 .map_err(|e| fail(e.to_string()))?;
