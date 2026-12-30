@@ -1,6 +1,6 @@
 use atlas_image::{
-    apply, collect_inputs, color_profile, human_bytes, inspect, is_animated, open_upright, plan,
-    render_name, save_with_profile, Fit, OutFormat, Target,
+    apply, collect_inputs, collect_tree, color_profile, human_bytes, inspect, is_animated,
+    open_upright, plan, render_name, save_with_profile, Fit, OutFormat, Target,
 };
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use image::imageops::FilterType;
@@ -28,6 +28,9 @@ enum Commands {
         /// Print JSON
         #[arg(long)]
         json: bool,
+        /// Look in subfolders too
+        #[arg(short, long)]
+        recursive: bool,
     },
     /// Resize (and optionally crop or convert) images
     Resize(Resize),
@@ -90,6 +93,9 @@ struct Output {
     /// Replace files that already exist
     #[arg(long)]
     force: bool,
+    /// Look in subfolders too; --out keeps the same folder layout
+    #[arg(short, long)]
+    recursive: bool,
     /// List what would be written and change nothing
     #[arg(long)]
     dry_run: bool,
@@ -120,7 +126,11 @@ impl From<Filter> for FilterType {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
-        Commands::Inspect { inputs, json } => run_inspect(&inputs, json),
+        Commands::Inspect {
+            inputs,
+            json,
+            recursive,
+        } => run_inspect(&inputs, json, recursive),
         Commands::Resize(r) => {
             let target = if let Some(m) = r.max {
                 Target::Box {
@@ -158,9 +168,24 @@ fn main() -> ExitCode {
     }
 }
 
-fn run_inspect(inputs: &[PathBuf], json: bool) -> ExitCode {
-    let files = match collect_inputs(inputs) {
-        Ok(f) => f,
+/// The files to work on, each with the subfolder it was found in.
+fn gather(
+    inputs: &[PathBuf],
+    recursive: bool,
+    skip: Option<&Path>,
+) -> std::io::Result<Vec<(PathBuf, PathBuf)>> {
+    if recursive {
+        return collect_tree(inputs, skip);
+    }
+    Ok(collect_inputs(inputs)?
+        .into_iter()
+        .map(|f| (f, PathBuf::new()))
+        .collect())
+}
+
+fn run_inspect(inputs: &[PathBuf], json: bool, recursive: bool) -> ExitCode {
+    let files: Vec<PathBuf> = match gather(inputs, recursive, None) {
+        Ok(f) => f.into_iter().map(|(file, _)| file).collect(),
         Err(e) => {
             eprintln!("{e}");
             return ExitCode::from(2);
@@ -205,7 +230,13 @@ fn run_inspect(inputs: &[PathBuf], json: bool) -> ExitCode {
     }
 }
 
-fn output_for(input: &Path, size: (u32, u32), format: OutFormat, out: &Output) -> PathBuf {
+fn output_for(
+    input: &Path,
+    below: &Path,
+    size: (u32, u32),
+    format: OutFormat,
+    out: &Output,
+) -> PathBuf {
     if let Some(o) = &out.output {
         return o.clone();
     }
@@ -215,7 +246,7 @@ fn output_for(input: &Path, size: (u32, u32), format: OutFormat, out: &Output) -
         .unwrap_or_else(|| "image".into());
     let file = render_name(&out.name, &name, size, format.extension());
     match &out.out {
-        Some(dir) => dir.join(file),
+        Some(dir) => dir.join(below).join(file),
         None => input.with_file_name(file),
     }
 }
@@ -254,7 +285,7 @@ fn run_batch(
     filter: FilterType,
     out: &Output,
 ) -> ExitCode {
-    let files = match collect_inputs(inputs) {
+    let files = match gather(inputs, out.recursive, out.out.as_deref()) {
         Ok(f) if f.is_empty() => {
             eprintln!("No images found.");
             return ExitCode::from(2);
@@ -280,7 +311,7 @@ fn run_batch(
     let claimed = Mutex::new(HashSet::new());
     let results: Vec<Result<String, String>> = files
         .par_iter()
-        .map(|input| -> Result<String, String> {
+        .map(|(input, below)| -> Result<String, String> {
             let fail = |e: String| format!("✗ {}: {e}", input.display());
             let (img, in_format) = open_upright(input).map_err(|e| fail(e.to_string()))?;
             let p = plan(img.width(), img.height(), target, upscale).map_err(|e| fail(e.0))?;
@@ -294,7 +325,7 @@ fn run_batch(
                     })
                 })
                 .unwrap_or(OutFormat::Png);
-            let dest = output_for(input, p.output_size(), format, out);
+            let dest = output_for(input, below, p.output_size(), format, out);
             if dest.exists() && out.skip_existing && !same_file(&dest, input) {
                 return Ok(format!(
                     "skipped {}, {} exists",

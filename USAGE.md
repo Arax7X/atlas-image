@@ -80,3 +80,12 @@ MIT
 atlas-image resize photos --max 1600 --out web --dry-run
 atlas-image resize photos --max 1600 --out web --skip-existing
 ```
+
+## Whole folder trees
+
+```sh
+atlas-image resize assets --recursive --max 1600 --out web
+atlas-image inspect assets -r
+```
+
+With `-r`, subfolders are included and `--out` gets the same folder layout. Hidden folders, linked folders and the output folder itself are left out.

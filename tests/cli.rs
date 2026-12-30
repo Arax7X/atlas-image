@@ -570,3 +570,39 @@ fn grey_images_with_transparency_convert_to_tiff() {
     let back = image::open(d.join("g.tiff")).unwrap().to_rgba8();
     assert_eq!(back.get_pixel(0, 0).0, [120, 120, 120, 60]);
 }
+
+#[test]
+fn recursive_keeps_the_folder_layout() {
+    let d = tmp("tree");
+    std::fs::create_dir_all(d.join("in/shop/shoes")).unwrap();
+    photo(&d.join("in/top.png"), 40, 20);
+    photo(&d.join("in/shop/shoes/top.png"), 40, 20);
+    // The output folder sits inside the input, and must not be read back.
+    let out = d.join("in/web");
+    for _ in 0..2 {
+        let o = run(&[
+            "resize",
+            s(&d.join("in")),
+            "--recursive",
+            "--max",
+            "10",
+            "--out",
+            s(&out),
+            "--force",
+        ]);
+        assert!(o.status.success(), "{}", stderr(&o));
+    }
+    assert!(out.join("top-10x5.png").exists());
+    assert!(out.join("shop/shoes/top-10x5.png").exists());
+    assert!(!out.join("web").exists());
+    let o = run(&[
+        "resize",
+        s(&d.join("in")),
+        "--max",
+        "10",
+        "--out",
+        s(&d.join("flat")),
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(!d.join("flat/shop").exists());
+}

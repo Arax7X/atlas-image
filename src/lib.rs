@@ -224,6 +224,46 @@ pub const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "ico", "tga", "qoi", "pnm", "avif",
 ];
 
+/// Like [`collect_inputs`], but goes into subfolders too. Each file comes with
+/// the subfolder it sits in, counted from the folder that was asked for.
+/// Hidden folders, linked folders and `skip` (the output folder) are left out.
+pub fn collect_tree(
+    paths: &[PathBuf],
+    skip: Option<&Path>,
+) -> std::io::Result<Vec<(PathBuf, PathBuf)>> {
+    let skip = skip.and_then(|p| p.canonicalize().ok());
+    let mut out = Vec::new();
+    for p in paths {
+        if !p.is_dir() {
+            out.push((p.clone(), PathBuf::new()));
+            continue;
+        }
+        let mut waiting = vec![PathBuf::new()];
+        let mut found = Vec::new();
+        while let Some(below) = waiting.pop() {
+            // Joining an empty path would add a trailing separator.
+            let dir = if below.as_os_str().is_empty() {
+                p.clone()
+            } else {
+                p.join(&below)
+            };
+            for file in collect_inputs(std::slice::from_ref(&dir))? {
+                found.push((file, below.clone()));
+            }
+            for entry in std::fs::read_dir(&dir)?.filter_map(Result::ok) {
+                let hidden = entry.file_name().to_string_lossy().starts_with('.');
+                let skipped = skip.is_some() && entry.path().canonicalize().ok() == skip;
+                if !hidden && !skipped && entry.file_type().is_ok_and(|t| t.is_dir()) {
+                    waiting.push(below.join(entry.file_name()));
+                }
+            }
+        }
+        found.sort();
+        out.extend(found);
+    }
+    Ok(out)
+}
+
 /// Expands folders into the image files inside them (not recursive), sorted.
 pub fn collect_inputs(paths: &[PathBuf]) -> std::io::Result<Vec<PathBuf>> {
     let mut out = Vec::new();
