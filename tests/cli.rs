@@ -557,3 +557,16 @@ fn output_creates_the_folder_it_points_into() {
     assert!(o.status.success(), "{}", stderr(&o));
     assert_eq!(image::open(dest).unwrap().dimensions(), (40, 20));
 }
+
+#[test]
+fn grey_images_with_transparency_convert_to_tiff() {
+    let d = tmp("greytiff");
+    let grey = image::GrayAlphaImage::from_pixel(4, 3, image::LumaA([120, 60]));
+    DynamicImage::ImageLumaA8(grey)
+        .save(d.join("g.png"))
+        .unwrap();
+    let o = run(&["convert", s(&d.join("g.png")), "-o", s(&d.join("g.tiff"))]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let back = image::open(d.join("g.tiff")).unwrap().to_rgba8();
+    assert_eq!(back.get_pixel(0, 0).0, [120, 120, 120, 60]);
+}

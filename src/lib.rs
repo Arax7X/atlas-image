@@ -11,7 +11,8 @@ use image::{
         webp::{WebPDecoder, WebPEncoder},
     },
     imageops::FilterType,
-    AnimationDecoder, DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader,
+    AnimationDecoder, ColorType, DynamicImage, ImageDecoder, ImageEncoder, ImageFormat,
+    ImageReader,
 };
 use serde::Serialize;
 use std::fs::File;
@@ -396,6 +397,13 @@ fn encode(
         // GIF only takes 8-bit colour, so grey and 16-bit images are widened first.
         OutFormat::Gif => {
             DynamicImage::ImageRgba8(img.to_rgba8()).save_with_format(path, ImageFormat::Gif)
+        }
+        // TIFF has no grey-with-transparency layout here, so widen it to RGBA.
+        OutFormat::Tiff if img.color() == ColorType::La8 => {
+            DynamicImage::ImageRgba8(img.to_rgba8()).save_with_format(path, ImageFormat::Tiff)
+        }
+        OutFormat::Tiff if img.color() == ColorType::La16 => {
+            DynamicImage::ImageRgba16(img.to_rgba16()).save_with_format(path, ImageFormat::Tiff)
         }
         other => img.save_with_format(path, other.image_format()),
     }
