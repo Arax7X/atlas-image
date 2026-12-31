@@ -303,6 +303,8 @@ pub fn apply(img: &DynamicImage, plan: Plan, filter: FilterType) -> DynamicImage
     let (w, h) = plan.resize;
     let mut out = if (w, h) == (img.width(), img.height()) {
         img.clone()
+    } else if img.color().has_alpha() && filter != FilterType::Nearest {
+        resize_with_alpha(img, w, h, filter)
     } else {
         img.resize_exact(w, h, filter)
     };
@@ -312,6 +314,36 @@ pub fn apply(img: &DynamicImage, plan: Plan, filter: FilterType) -> DynamicImage
         out = out.crop_imm(x, y, cw, ch);
     }
     out
+}
+
+/// Resizes with each colour weighted by its opacity. Averaged as they are, the
+/// hidden colour of transparent pixels (usually black) leaves a dark edge around
+/// logos and icons.
+fn resize_with_alpha(img: &DynamicImage, w: u32, h: u32, filter: FilterType) -> DynamicImage {
+    let mut weighted = img.to_rgba32f();
+    for p in weighted.pixels_mut() {
+        let a = p[3];
+        for c in &mut p.0[..3] {
+            *c *= a;
+        }
+    }
+    let mut out = DynamicImage::ImageRgba32F(weighted)
+        .resize_exact(w, h, filter)
+        .into_rgba32f();
+    for p in out.pixels_mut() {
+        let a = p[3];
+        for c in &mut p.0[..3] {
+            *c = if a > 0.0 { (*c / a).min(1.0) } else { 0.0 };
+        }
+    }
+    let out = DynamicImage::ImageRgba32F(out);
+    match img.color() {
+        ColorType::La8 => DynamicImage::ImageLumaA8(out.to_luma_alpha8()),
+        ColorType::La16 => DynamicImage::ImageLumaA16(out.to_luma_alpha16()),
+        ColorType::Rgba16 => DynamicImage::ImageRgba16(out.to_rgba16()),
+        ColorType::Rgba32F => out,
+        _ => DynamicImage::ImageRgba8(out.to_rgba8()),
+    }
 }
 
 /// Whether the file holds an animation (GIF, PNG or WebP with several frames).
@@ -645,6 +677,26 @@ mod tests {
                 .output_size(),
             (100, 1)
         );
+    }
+
+    #[test]
+    fn shrinking_a_transparent_image_adds_no_dark_edge() {
+        let square = |x: u32, y: u32| (17..47).contains(&x) && (17..47).contains(&y);
+        let rgba = DynamicImage::ImageRgba8(image::RgbaImage::from_fn(64, 64, |x, y| {
+            image::Rgba(if square(x, y) { [255; 4] } else { [0; 4] })
+        }));
+        let grey = DynamicImage::ImageLumaA16(rgba.to_luma_alpha16());
+        let half = Plan {
+            resize: (16, 16),
+            crop: None,
+        };
+        for img in [rgba, grey] {
+            let out = apply(&img, half, FilterType::Lanczos3);
+            assert_eq!(out.color(), img.color());
+            for p in out.to_rgba8().pixels().filter(|p| p[3] > 8) {
+                assert!(p[0] >= 250, "{p:?}");
+            }
+        }
     }
 
     #[test]
