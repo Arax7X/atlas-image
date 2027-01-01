@@ -627,3 +627,21 @@ fn force_never_replaces_another_input() {
     assert_eq!(std::fs::read(d.join("photo.jpg")).unwrap(), before);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn jfif_and_ppm_files_in_a_folder_are_not_skipped() {
+    let d = tmp("more-kinds");
+    photo(&d.join("a.jpg"), 40, 20);
+    std::fs::rename(d.join("a.jpg"), d.join("a.jfif")).unwrap();
+    let mut pgm = b"P5\n4 4\n255\n".to_vec();
+    pgm.extend([7u8; 16]);
+    std::fs::write(d.join("b.pgm"), pgm).unwrap();
+    let o = run(&["inspect", s(&d)]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let text = stdout(&o);
+    assert!(text.contains("a.jfif") && text.contains("b.pgm"), "{text}");
+    assert!(text.contains("PNM"), "{text}");
+    let o = run(&["convert", s(&d.join("a.jfif")), "-o", s(&d.join("c.jfif"))]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let _ = std::fs::remove_dir_all(&d);
+}

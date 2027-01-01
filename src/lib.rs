@@ -198,7 +198,7 @@ impl OutFormat {
     pub fn from_path(path: &Path) -> Option<Self> {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "png" => Some(OutFormat::Png),
-            "jpg" | "jpeg" => Some(OutFormat::Jpg),
+            "jpg" | "jpeg" | "jfif" => Some(OutFormat::Jpg),
             "webp" => Some(OutFormat::Webp),
             "gif" => Some(OutFormat::Gif),
             "bmp" => Some(OutFormat::Bmp),
@@ -221,7 +221,8 @@ pub fn render_name(template: &str, name: &str, size: (u32, u32), ext: &str) -> S
 }
 
 pub const IMAGE_EXTENSIONS: &[&str] = &[
-    "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "ico", "tga", "qoi", "pnm", "avif",
+    "png", "jpg", "jpeg", "jfif", "webp", "gif", "bmp", "tif", "tiff", "ico", "tga", "qoi", "pnm",
+    "ppm", "pgm", "pbm", "pam", "avif",
 ];
 
 /// Like [`collect_inputs`], but goes into subfolders too. Each file comes with
@@ -532,7 +533,11 @@ pub fn inspect(path: &Path) -> Result<Info, String> {
     Ok(Info {
         path: path.display().to_string(),
         format: format
-            .map(|f| f.extensions_str()[0].to_string())
+            // The first extension listed for the PPM family is "pbm", one kind of it.
+            .map(|f| match f {
+                ImageFormat::Pnm => "pnm".to_string(),
+                f => f.extensions_str()[0].to_string(),
+            })
             .unwrap_or_else(|| "unknown".into()),
         width: w,
         height: h,
