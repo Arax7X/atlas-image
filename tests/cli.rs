@@ -645,3 +645,16 @@ fn jfif_and_ppm_files_in_a_folder_are_not_skipped() {
     assert!(o.status.success(), "{}", stderr(&o));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn a_format_cannot_be_written_under_another_image_extension() {
+    let d = tmp("wrong-name");
+    photo(&d.join("a.png"), 8, 8);
+    for name in ["icon.ico", "shot.HEIC"] {
+        let out = d.join(name);
+        let o = run(&["convert", s(&d.join("a.png")), "-f", "png", "-o", s(&out)]);
+        assert!(!o.status.success(), "{name}");
+        assert!(!out.exists(), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}

@@ -279,6 +279,11 @@ fn asked_format(out: &Output) -> Result<Option<OutFormat>, String> {
             format.extension(),
             path.display()
         )),
+        (Some(format), None) if out.output.is_some() && other_image(path) => Err(format!(
+            "can't write {}: it would hold a {} image under another format's name",
+            path.display(),
+            format.extension()
+        )),
         (Some(format), _) => Ok(Some(format)),
         (None, None) if out.output.is_some() && path.extension().is_some() => Err(format!(
             "can't write {}: use png, jpg, webp, gif, bmp or tiff",
@@ -286,6 +291,16 @@ fn asked_format(out: &Output) -> Result<Option<OutFormat>, String> {
         )),
         (None, named) => Ok(named),
     }
+}
+
+/// Whether the extension names a kind of image that cannot be written.
+fn other_image(path: &Path) -> bool {
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    [
+        "ico", "cur", "tga", "qoi", "pnm", "ppm", "pgm", "pbm", "pam", "avif", "heic", "heif",
+        "svg", "jxl",
+    ]
+    .contains(&extension.to_ascii_lowercase().as_str())
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
