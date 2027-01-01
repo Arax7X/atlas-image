@@ -307,6 +307,12 @@ fn run_batch(
         }
     }
 
+    // Every file given to this run is an original, whichever input is being written.
+    let originals: HashSet<PathBuf> = files
+        .iter()
+        .filter_map(|(input, _)| input.canonicalize().ok())
+        .collect();
+
     // Names already taken in this run, so that a.png and a.jpg cannot both become a.webp.
     let claimed = Mutex::new(HashSet::new());
     let results: Vec<Result<String, String>> = files
@@ -343,6 +349,12 @@ fn run_batch(
                 return Err(fail(
                     "the output would replace the original; use --out or --name".into(),
                 ));
+            }
+            if dest.canonicalize().is_ok_and(|d| originals.contains(&d)) {
+                return Err(fail(format!(
+                    "the output would replace {}, which is also an input; use --out or --name",
+                    dest.display()
+                )));
             }
             if !claimed
                 .lock()

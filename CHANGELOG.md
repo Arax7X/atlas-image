@@ -9,6 +9,7 @@
 - Grey and 16-bit images can be converted to GIF.
 - Two inputs that would get the same output name are reported instead of overwriting each other.
 - A differently written path can no longer replace the original.
+- `--force` no longer replaces another image that was given to the same run, such as `photo.jpg` while converting `photo.png` to JPEG.
 
 ## 0.2.0 - 2026-12-26
 

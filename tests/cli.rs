@@ -606,3 +606,24 @@ fn recursive_keeps_the_folder_layout() {
     assert!(o.status.success(), "{}", stderr(&o));
     assert!(!d.join("flat/shop").exists());
 }
+
+#[test]
+fn force_never_replaces_another_input() {
+    let d = tmp("other-input");
+    photo(&d.join("photo.png"), 40, 20);
+    photo(&d.join("photo.jpg"), 80, 60);
+    let before = std::fs::read(d.join("photo.jpg")).unwrap();
+    let o = run(&[
+        "convert",
+        s(&d),
+        "-f",
+        "jpg",
+        "--name",
+        "{name}.{ext}",
+        "--force",
+    ]);
+    assert!(!o.status.success());
+    assert!(stderr(&o).contains("also an input"), "{}", stderr(&o));
+    assert_eq!(std::fs::read(d.join("photo.jpg")).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&d);
+}
