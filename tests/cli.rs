@@ -658,3 +658,21 @@ fn a_format_cannot_be_written_under_another_image_extension() {
     }
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn a_tiff_with_several_pages_says_only_one_was_kept() {
+    let d = tmp("pages");
+    let scan = d.join("scan.tif");
+    let mut file = std::fs::File::create(&scan).unwrap();
+    let mut encoder = tiff::encoder::TiffEncoder::new(&mut file).unwrap();
+    for shade in [10u8, 200] {
+        encoder
+            .write_image::<tiff::encoder::colortype::Gray8>(4, 4, &[shade; 16])
+            .unwrap();
+    }
+    drop(file);
+    let o = run(&["convert", s(&scan), "-f", "png", "--out", s(&d.join("out"))]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains("several pages"), "{}", stdout(&o));
+    let _ = std::fs::remove_dir_all(&d);
+}

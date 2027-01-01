@@ -368,6 +368,19 @@ pub fn is_animated(path: &Path) -> bool {
     }
 }
 
+/// Whether a TIFF holds more than one page, as scanners write them.
+pub fn has_more_pages(path: &Path) -> bool {
+    let is_tiff = ImageReader::open(path)
+        .ok()
+        .and_then(|r| r.with_guessed_format().ok())
+        .is_some_and(|r| r.format() == Some(ImageFormat::Tiff));
+    is_tiff
+        && File::open(path)
+            .ok()
+            .and_then(|f| tiff::decoder::Decoder::new(std::io::BufReader::new(f)).ok())
+            .is_some_and(|d| d.more_images())
+}
+
 /// The embedded RGB colour profile, such as the Display P3 one in phone photos.
 pub fn color_profile(path: &Path) -> Option<Vec<u8>> {
     let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;

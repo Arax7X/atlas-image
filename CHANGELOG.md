@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A TIFF with several pages, such as a scan, is flagged when only its first page is kept.
 - `--format png -o icon.ico` is refused instead of writing a PNG named `.ico`.
 - Folders no longer skip `.jfif`, `.ppm`, `.pgm`, `.pbm` and `.pam` files, and `inspect` calls the PPM family PNM.
 - Cutting the output short, as with `| head`, no longer ends in a panic.

@@ -13,8 +13,8 @@ macro_rules! println {
 }
 
 use atlas_image::{
-    apply, collect_inputs, collect_tree, color_profile, human_bytes, inspect, is_animated,
-    open_upright, plan, render_name, save_with_profile, Fit, OutFormat, Target,
+    apply, collect_inputs, collect_tree, color_profile, has_more_pages, human_bytes, inspect,
+    is_animated, open_upright, plan, render_name, save_with_profile, Fit, OutFormat, Target,
 };
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use image::imageops::FilterType;
@@ -420,6 +420,9 @@ fn run_batch(
             }
             if is_animated(input) {
                 note.push_str("  (animated: only the first frame was kept)");
+            }
+            if has_more_pages(input) {
+                note.push_str("  (several pages: only the first was kept)");
             }
             Ok(format!(
                 "✓ {} → {}  {w} × {h}  {} → {}{note}",
