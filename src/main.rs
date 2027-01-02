@@ -258,7 +258,11 @@ fn output_for(
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "image".into());
-    let file = render_name(&out.name, &name, size, format.extension());
+    let mut file = render_name(&out.name, &name, size, format.extension());
+    // A template such as `{name}` would write a file nothing recognises as an image.
+    if OutFormat::from_path(Path::new(&file)).is_none() {
+        file = format!("{file}.{}", format.extension());
+    }
     match &out.out {
         Some(dir) => dir.join(below).join(file),
         None => input.with_file_name(file),

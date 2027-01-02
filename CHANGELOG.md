@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A `--name` template without an extension, such as `{name}-small`, gets the right one added.
 - HEIC photos in a folder are reported instead of silently passed over.
 - A TIFF with several pages, such as a scan, is flagged when only its first page is kept.
 - `--format png -o icon.ico` is refused instead of writing a PNG named `.ico`.

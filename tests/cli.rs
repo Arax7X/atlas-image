@@ -691,3 +691,22 @@ fn heic_photos_in_a_folder_are_reported() {
     );
     assert!(stdout(&o).contains("a.jpg"));
 }
+
+#[test]
+fn a_name_without_an_extension_gets_one() {
+    let d = tmp("noext");
+    photo(&d.join("a.jpg"), 8, 8);
+    let out = d.join("web");
+    let o = run(&[
+        "resize",
+        s(&d.join("a.jpg")),
+        "--max",
+        "4",
+        "--out",
+        s(&out),
+        "--name",
+        "{name}-small",
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(out.join("a-small.jpg").exists());
+}
