@@ -222,7 +222,7 @@ pub fn render_name(template: &str, name: &str, size: (u32, u32), ext: &str) -> S
 
 pub const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "jfif", "webp", "gif", "bmp", "tif", "tiff", "ico", "tga", "qoi", "pnm",
-    "ppm", "pgm", "pbm", "pam", "avif",
+    "ppm", "pgm", "pbm", "pam", "avif", "heic", "heif",
 ];
 
 /// Like [`collect_inputs`], but goes into subfolders too. Each file comes with
@@ -293,6 +293,14 @@ pub fn collect_inputs(paths: &[PathBuf]) -> std::io::Result<Vec<PathBuf>> {
 pub fn open_upright(path: &Path) -> image::ImageResult<(DynamicImage, Option<ImageFormat>)> {
     let reader = ImageReader::open(path)?.with_guessed_format()?;
     let format = reader.format();
+    // Listed with the images so that a folder of iPhone photos is not passed over in silence.
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if format.is_none() && ["heic", "heif"].contains(&extension.to_ascii_lowercase().as_str()) {
+        return Err(image::ImageError::IoError(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "HEIC photos can't be read yet; export them as JPEG first",
+        )));
+    }
     let mut decoder = reader.into_decoder()?;
     let orientation = decoder.orientation()?;
     let mut img = DynamicImage::from_decoder(decoder)?;

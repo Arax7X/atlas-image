@@ -676,3 +676,18 @@ fn a_tiff_with_several_pages_says_only_one_was_kept() {
     assert!(stdout(&o).contains("several pages"), "{}", stdout(&o));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn heic_photos_in_a_folder_are_reported() {
+    let d = tmp("heic");
+    photo(&d.join("a.jpg"), 8, 8);
+    std::fs::write(d.join("IMG_1.HEIC"), b"\0\0\0\x18ftypheic").unwrap();
+    let o = run(&["inspect", s(&d)]);
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains("IMG_1.HEIC: HEIC photos"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(stdout(&o).contains("a.jpg"));
+}

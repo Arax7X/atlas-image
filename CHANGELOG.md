@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- HEIC photos in a folder are reported instead of silently passed over.
 - A TIFF with several pages, such as a scan, is flagged when only its first page is kept.
 - `--format png -o icon.ico` is refused instead of writing a PNG named `.ico`.
 - Folders no longer skip `.jfif`, `.ppm`, `.pgm`, `.pbm` and `.pam` files, and `inspect` calls the PPM family PNM.
